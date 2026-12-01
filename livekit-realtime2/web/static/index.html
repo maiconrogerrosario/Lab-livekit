@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>LiveKit — Teste de microfone</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 760px; margin: 40px auto; padding: 0 18px; }
+    h1 { margin-bottom: 8px; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; margin: 20px 0; }
+    input, button { font: inherit; padding: 10px 12px; }
+    input { flex: 1; min-width: 220px; }
+    button { cursor: pointer; }
+    #status { padding: 12px; background: #f2f2f2; border-radius: 8px; white-space: pre-wrap; }
+    #audio { margin-top: 16px; }
+  </style>
+</head>
+<body>
+  <h1>LiveKit + OpenAI Realtime 2</h1>
+  <p>Entre na sala, autorize o microfone e converse com o agente.</p>
+
+  <div class="controls">
+    <input id="roomName" value="teste-microfone" aria-label="Nome da sala" />
+    <button id="connect">Conectar microfone</button>
+    <button id="disconnect" disabled>Desconectar</button>
+  </div>
+
+  <div id="status">Desconectado.</div>
+  <div id="audio"></div>
+
+  <script type="module">
+    import {
+      Room,
+      RoomEvent,
+      Track,
+      createLocalAudioTrack
+    } from "https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.esm.mjs";
+
+    const status = document.getElementById("status");
+    const connectButton = document.getElementById("connect");
+    const disconnectButton = document.getElementById("disconnect");
+    const roomNameInput = document.getElementById("roomName");
+    const audioContainer = document.getElementById("audio");
+
+    let room = null;
+    let microphoneTrack = null;
+
+    function setStatus(message) {
+      status.textContent = message;
+    }
+
+    async function attachAudio(track) {
+      if (track.kind !== Track.Kind.Audio) return;
+      const element = track.attach();
+      element.autoplay = true;
+      audioContainer.appendChild(element);
+      try {
+        await element.play();
+      } catch (error) {
+        console.warn("O navegador bloqueou a reprodução automática:", error);
+      }
+    }
+
+    connectButton.addEventListener("click", async () => {
+      connectButton.disabled = true;
+
+      try {
+        const roomName = roomNameInput.value.trim() || "teste-microfone";
+        setStatus("Gerando token...");
+
+        const response = await fetch(`/token?room=${encodeURIComponent(roomName)}`);
+        if (!response.ok) throw new Error(`Falha ao gerar token: HTTP ${response.status}`);
+        const credentials = await response.json();
+
+        room = new Room({
+          adaptiveStream: true,
+          dynacast: true,
+        });
+
+        room.on(RoomEvent.TrackSubscribed, async (track) => {
+          await attachAudio(track);
+          setStatus(`Conectado à sala "${credentials.room}". Áudio remoto recebido.`);
+        });
+
+        room.on(RoomEvent.Disconnected, () => {
+          setStatus("Desconectado.");
+          connectButton.disabled = false;
+          disconnectButton.disabled = true;
+        });
+
+        room.on(RoomEvent.ConnectionStateChanged, (state) => {
+          setStatus(`Estado da conexão: ${state}`);
+        });
+
+        setStatus("Conectando ao SFU...");
+        await room.connect(credentials.url, credentials.token);
+
+        setStatus("Solicitando acesso ao microfone...");
+        microphoneTrack = await createLocalAudioTrack({
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        });
+
+        await room.localParticipant.publishTrack(microphoneTrack);
+        setStatus(
+          `Conectado à sala "${credentials.room}" como ${credentials.identity}.\n` +
+          "Microfone publicado. Fale com o agente."
+        );
+
+        disconnectButton.disabled = false;
+      } catch (error) {
+        console.error(error);
+        setStatus(`Erro: ${error.message}`);
+        connectButton.disabled = false;
+
+        if (room) {
+          await room.disconnect();
+          room = null;
+        }
+      }
+    });
+
+    disconnectButton.addEventListener("click", async () => {
+      if (microphoneTrack) {
+        microphoneTrack.stop();
+        microphoneTrack = null;
+      }
+
+      if (room) {
+        await room.disconnect();
+        room = null;
+      }
+
+      audioContainer.replaceChildren();
+      setStatus("Desconectado.");
+      connectButton.disabled = false;
+      disconnectButton.disabled = true;
+    });
+  </script>
+</body>
+</html>

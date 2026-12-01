@@ -1,0 +1,59 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: livekit-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    networks:
+      - livekit-net
+
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: livekit-sfu
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    depends_on:
+      - redis
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "50000-50100:50000-50100/udp"
+    networks:
+      - livekit-net
+
+  agent:
+    build:
+      context: ./agent
+    container_name: livekit-realtime2-agent
+    restart: unless-stopped
+    env_file:
+      - .env.example
+    depends_on:
+      - livekit
+    networks:
+      - livekit-net
+
+  web:
+    build:
+      context: ./web
+    container_name: livekit-mic-test
+    restart: unless-stopped
+    env_file:
+      - .env.example
+    depends_on:
+      - livekit
+    ports:
+      - "8080:8080"
+    networks:
+      - livekit-net
+
+volumes:
+  redis-data:
+
+networks:
+  livekit-net:
+    driver: bridge
