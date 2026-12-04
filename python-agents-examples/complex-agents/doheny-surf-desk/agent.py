@@ -16,14 +16,20 @@ demonstrates:
   - Observer can improve conversation quality by monitoring outputs in background
 ---
 """
+
 import logging
+import os
+
 from dotenv import load_dotenv
 
-from livekit.agents import ConversationItemAddedEvent, JobContext, WorkerOptions, cli, RoomInputOptions
-from livekit.agents.voice import AgentSession
-from livekit.plugins import silero, noise_cancellation, openai
-from livekit.plugins.turn_detector.multilingual import MultilingualModel
+from livekit.agents import (
+    AgentServer,
+    AgentSession,
+    JobContext,
+    cli,
+)
 
+from livekit.plugins import openai
 
 # Import agents
 from agents.base_agent import SurfBookingData
@@ -39,7 +45,9 @@ load_dotenv(dotenv_path='.env')
 
 logger = logging.getLogger("doheny-surf-desk")
 
+server = AgentServer()
 
+@server.rtc_session()
 async def entrypoint(ctx: JobContext):
     """Main entrypoint for Doheny Surf Desk booking agent.
     
@@ -78,11 +86,11 @@ async def entrypoint(ctx: JobContext):
     # Create the agent session with LiveKit inference gateway
     session = AgentSession[SurfBookingData](
         userdata=userdata,
-        vad=silero.VAD.load(),
-        stt="deepgram/nova-2",
-        llm="openai/gpt-4o",
-        tts="cartesia/sonic-3:a167e0f3-df7e-4d52-a9c3-f949145efdab",
-        turn_detection=MultilingualModel(),
+        llm=openai.realtime.RealtimeModel(
+            model=os.getenv("OPENAI_REALTIME_MODEL", "gpt-realtime-2", ),
+            voice=os.getenv("OPENAI_REALTIME_VOICE", "marin", ),
+            modalities=["text", "audio"],
+        )
     )
 
     # Start the observer agent in parallel
@@ -98,11 +106,8 @@ async def entrypoint(ctx: JobContext):
     await session.start(
         agent=frontdesk_agent, # You can change the starting agent here to debug some specific part of the workflow
         room=ctx.room,
-        room_input_options=RoomInputOptions(
-            noise_cancellation=noise_cancellation.BVC(),
-        ),
     )
 
 if __name__ == "__main__":
-    cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint))
+    cli.run_app(server)
 

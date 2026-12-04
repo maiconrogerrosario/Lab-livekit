@@ -49,29 +49,6 @@ services:
       - "${RTP_PORT_START}-${RTP_PORT_END}:${RTP_PORT_START}-${RTP_PORT_END}/udp"
     networks: [livekit-net]
 
-  agent:
-    build:
-      context: ./agent
-      dockerfile: Dockerfile
-    container_name: livekit-voice-guardraills
-    restart: unless-stopped
-    env_file: [.env]
-    depends_on: [livekit]
-    networks: [livekit-net]
-
-  web:
-    build:
-      context: ./web
-      dockerfile: Dockerfile
-    container_name: livekit-mic-test
-    restart: unless-stopped
-    env_file: [.env]
-    depends_on: [livekit]
-    ports:
-      - "8080:8080"
-    networks: [livekit-net]
-
-
   sip-config:
     build:
       context: ./sip-config

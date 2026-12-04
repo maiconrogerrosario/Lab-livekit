@@ -4,7 +4,7 @@ import asyncio
 import json
 from livekit.agents import ConversationItemAddedEvent
 from typing_extensions import TypedDict
-from livekit.agents.llm import ChatContext
+from livekit.agents.llm import ChatContext, ChatMessage
 
 from utils import load_prompt
 
@@ -54,32 +54,55 @@ class ObserverAgent:
     
     def _setup_listeners(self):
         """Set up session event listeners."""
-        
+
         @self.session.on("conversation_item_added")
         def conversation_item_added(event: ConversationItemAddedEvent):
-            if event.item.role != "user":
+
+            item = event.item
+
+            # Ignora handoffs e outros eventos
+            if not isinstance(item, ChatMessage):
                 return
 
-            transcript_text = ""
-            for content in event.item.content:
-                if isinstance(content, str):
-                    transcript_text += content
-            
-            logger.info(f"[OBSERVER] 📝 User turn completed: {transcript_text}")
-            
+            # Processa somente mensagens do usuário
+            if item.role != "user":
+                return
+
+            transcript_text = " ".join(
+                content
+                for content in item.content
+                if isinstance(content, str)
+            ).strip()
+
+            # Ignora transcrições vazias
+            if not transcript_text:
+                return
+
+            logger.info(
+                f"[OBSERVER] User turn completed: {transcript_text}"
+            )
+
             self.conversation_history.append({
                 "text": transcript_text,
                 "participant": "user",
                 "timestamp": None
             })
-            
+
             total_segments = len(self.conversation_history)
-            new_segments = total_segments - self.last_eval_transcript_count
-            
-            if new_segments >= self.eval_threshold:
-                logger.info(f"[OBSERVER] 🔍 Triggering evaluation ({new_segments} segments)")
-                asyncio.create_task(self._evaluate_with_llm())
+
+            new_segments = (
+                total_segments - self.last_eval_transcript_count
+            )
+
+            if new_segments >= self.eval_threshold and not self._evaluating:
+
+                logger.info(
+                    f"[OBSERVER] Triggering evaluation ({new_segments} segments)"
+                )
+
                 self.last_eval_transcript_count = total_segments
+
+                asyncio.create_task(self._evaluate_with_llm())
     
     async def _evaluate_with_llm(self):
         """Use LLM to evaluate recent conversation for guardrail triggers."""
