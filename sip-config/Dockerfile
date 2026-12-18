@@ -6,6 +6,7 @@ COPY requirements.txt .
 
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY create_sip.py .
+COPY create_inbound.py .
+COPY create_outbound.py .
 
-CMD ["python", "create_sip.py"]
+CMD ["sh", "-c", "python create_inbound.py && python create_outbound.py"]
